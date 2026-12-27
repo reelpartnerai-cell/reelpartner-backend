@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1
 FROM node:22-alpine AS base
-RUN corepack enable && apk add --no-cache openssl
+RUN npm install -g pnpm@12.29.0 && apk add --no-cache openssl
 WORKDIR /app
 
 FROM base AS build
-COPY package.json pnpm-lock.yaml ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY prisma ./prisma
 RUN pnpm install --frozen-lockfile
 COPY . .
