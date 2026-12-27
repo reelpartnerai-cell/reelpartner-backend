@@ -1,0 +1,9 @@
+# Settings only (this is NOT a monorepo). Allow the dependency build scripts this project needs.
+allowBuilds:
+  argon2: true
+  "@prisma/client": true
+  "@prisma/engines": true
+  prisma: true
+  esbuild: true
+  "@parcel/watcher": true
+  "@scarf/scarf": false

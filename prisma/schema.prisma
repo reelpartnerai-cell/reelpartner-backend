@@ -1,0 +1,308 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  ADMIN
+}
+
+enum CreationMode {
+  REFERENCE_REEL
+  BUSINESS_WEBSITE
+  BUSINESS_DESCRIPTION
+}
+
+enum EnquiryStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  IN_DISCUSSION
+  CONFIRMED
+  IN_PRODUCTION
+  DELIVERED
+  CANCELLED
+}
+
+enum ContactMethod {
+  EMAIL
+  WHATSAPP
+  EITHER
+}
+
+enum AssetType {
+  BUSINESS_LOGO
+  PRODUCT_IMAGE
+  PRODUCT_VIDEO
+  REFERENCE_VIDEO
+  BRAND_GUIDELINE
+  OTHER
+}
+
+enum PackageType {
+  ONE_TIME
+  MONTHLY
+  CUSTOM
+}
+
+enum ContactMessageStatus {
+  NEW
+  READ
+  REPLIED
+  ARCHIVED
+}
+
+enum NotificationType {
+  ADMIN_NEW_ENQUIRY
+  CUSTOMER_CONFIRMATION
+  ADMIN_NEW_CONTACT
+}
+
+enum DeliveryStatus {
+  PENDING
+  SENT
+  FAILED
+  /// No email provider configured: the message was NOT delivered.
+  SKIPPED
+}
+
+model User {
+  id           String    @id @default(uuid()) @db.Uuid
+  fullName     String
+  email        String    @unique
+  passwordHash String
+  role         UserRole  @default(ADMIN)
+  isActive     Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  assignedEnquiries Enquiry[]              @relation("EnquiryAssignee")
+  notes             EnquiryNote[]
+  statusChanges     EnquiryStatusHistory[]
+  refreshSessions   RefreshSession[]
+}
+
+model Package {
+  id             String      @id @default(uuid()) @db.Uuid
+  name           String
+  slug           String      @unique
+  description    String
+  price          Decimal     @db.Decimal(10, 2)
+  currency       String      @default("USD") @db.VarChar(3)
+  packageType    PackageType
+  numberOfVideos Int
+  features       Json        @default("[]")
+  isRecommended  Boolean     @default(false)
+  isActive       Boolean     @default(true)
+  displayOrder   Int         @default(0)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  enquiries Enquiry[]
+
+  @@index([isActive, displayOrder])
+}
+
+model Enquiry {
+  id              String        @id @default(uuid()) @db.Uuid
+  referenceNumber String        @unique
+  idempotencyKey  String?       @unique
+  creationMode    CreationMode
+
+  businessName          String
+  businessWebsite       String?
+  businessDescription   String?
+  industry              String
+  productName           String?
+  referenceUrl          String?
+  referenceDescription  String?
+  targetAudience        String?
+  targetCountry         String?
+  preferredLanguage     String?
+  videoDuration         Int?
+  marketingObjective    String?
+  additionalRequirements String?
+
+  customerName           String
+  customerEmail          String
+  whatsappNumber         String?
+  country                String
+  preferredContactMethod ContactMethod @default(EMAIL)
+
+  packageId String?  @db.Uuid
+  package   Package? @relation(fields: [packageId], references: [id], onDelete: SetNull)
+
+  status                   EnquiryStatus @default(NEW)
+  consentGiven             Boolean
+  assetPermissionConfirmed Boolean       @default(false)
+
+  utmSource   String?
+  utmMedium   String?
+  utmCampaign String?
+  utmContent  String?
+  utmTerm     String?
+
+  assignedToId String? @db.Uuid
+  assignedTo   User?   @relation("EnquiryAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  assets        EnquiryAsset[]
+  notes         EnquiryNote[]
+  statusHistory EnquiryStatusHistory[]
+  notifications EmailNotification[]
+
+  @@index([customerEmail])
+  @@index([status])
+  @@index([createdAt])
+  @@index([packageId])
+  @@index([assignedToId])
+  @@index([country])
+  @@index([industry])
+}
+
+model EnquiryAsset {
+  id               String    @id @default(uuid()) @db.Uuid
+  enquiryId        String    @db.Uuid
+  enquiry          Enquiry   @relation(fields: [enquiryId], references: [id], onDelete: Cascade)
+  fileName         String
+  storageProvider  String
+  storagePublicId  String    @unique
+  resourceType     String
+  mimeType         String
+  fileSize         Int
+  assetType        AssetType
+  createdAt        DateTime  @default(now())
+
+  @@index([enquiryId])
+}
+
+/// Files issued an upload authorisation but not (yet) attached to an enquiry.
+/// Unclaimed rows past `expiresAt` are deleted by the scheduled cleanup.
+model PendingUpload {
+  id              String    @id @default(uuid()) @db.Uuid
+  sessionId       String
+  publicId        String    @unique
+  storageProvider String
+  resourceType    String
+  assetType       AssetType
+  mimeType        String
+  maxBytes        Int
+  expiresAt       DateTime
+  claimedAt       DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@index([sessionId])
+  @@index([claimedAt, expiresAt])
+}
+
+model Portfolio {
+  id           String   @id @default(uuid()) @db.Uuid
+  title        String
+  slug         String   @unique
+  description  String
+  industry     String
+  category     String
+  thumbnailUrl String
+  videoUrl     String
+  duration     Int?
+  isConcept    Boolean  @default(false)
+  isFeatured   Boolean  @default(false)
+  isPublished  Boolean  @default(false)
+  displayOrder Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([isPublished, displayOrder])
+}
+
+model ContactMessage {
+  id          String               @id @default(uuid()) @db.Uuid
+  fullName    String
+  email       String
+  phone       String?
+  companyName String?
+  subject     String
+  message     String
+  status      ContactMessageStatus @default(NEW)
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+
+  notifications EmailNotification[]
+
+  @@index([status, createdAt])
+}
+
+model EnquiryNote {
+  id        String   @id @default(uuid()) @db.Uuid
+  enquiryId String   @db.Uuid
+  enquiry   Enquiry  @relation(fields: [enquiryId], references: [id], onDelete: Cascade)
+  adminId   String?  @db.Uuid
+  admin     User?    @relation(fields: [adminId], references: [id], onDelete: SetNull)
+  content   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([enquiryId, createdAt])
+}
+
+model EnquiryStatusHistory {
+  id             String         @id @default(uuid()) @db.Uuid
+  enquiryId      String         @db.Uuid
+  enquiry        Enquiry        @relation(fields: [enquiryId], references: [id], onDelete: Cascade)
+  previousStatus EnquiryStatus?
+  newStatus      EnquiryStatus
+  changedById    String?        @db.Uuid
+  changedBy      User?          @relation(fields: [changedById], references: [id], onDelete: SetNull)
+  createdAt      DateTime       @default(now())
+
+  @@index([enquiryId, createdAt])
+}
+
+model RefreshSession {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  /// Rotation family: reuse of a revoked token revokes the whole family.
+  familyId  String    @db.Uuid
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+  @@index([familyId])
+  @@index([expiresAt])
+}
+
+model EmailNotification {
+  id                String           @id @default(uuid()) @db.Uuid
+  enquiryId         String?          @db.Uuid
+  enquiry           Enquiry?         @relation(fields: [enquiryId], references: [id], onDelete: Cascade)
+  contactMessageId  String?          @db.Uuid
+  contactMessage    ContactMessage?  @relation(fields: [contactMessageId], references: [id], onDelete: Cascade)
+  recipient         String
+  notificationType  NotificationType
+  deliveryStatus    DeliveryStatus   @default(PENDING)
+  retryCount        Int              @default(0)
+  lastError         String?
+  providerMessageId String?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  @@index([deliveryStatus, retryCount])
+  @@index([enquiryId])
+}
+
+/// Per-year counter used to generate gap-free, race-safe reference numbers.
+model ReferenceCounter {
+  year      Int @id
+  lastValue Int @default(0)
+}
